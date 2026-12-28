@@ -427,6 +427,7 @@ table.tq-ct{width:100%;border-collapse:collapse;font-size:13px}
     </div>
     <div class="save-msg" id="saveMsg">✓ Guardado y sincronizado</div>
     <div class="err-msg" id="errMsg"></div>
+    <div class="err-msg" id="sbAviso"></div>
     <button class="btn-p" id="btnGuardar" onclick="guardar()">▶ GUARDAR REPORTE</button>
   </div>
 
@@ -800,7 +801,17 @@ function guardar(){var fecha=document.getElementById('eFecha').value;if(!fecha){
     var sm=document.getElementById('saveMsg');var em=document.getElementById('errMsg');
     if(ok){sm.textContent='✓ Guardado y sincronizado con la nube';sm.style.display='block';setTimeout(()=>sm.style.display='none',3500);}
     else{em.innerHTML='⚠ NO se subió a la nube. Quedó guardado en este dispositivo y se reintenta solo cada minuto.<br><button onclick="reintentarSubida()" style="margin-top:8px;background:#e23b3b;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-family:\'Bebas Neue\';font-size:14px;letter-spacing:1px;cursor:pointer;">↻ REINTENTAR SUBIDA</button>';em.style.display='block';}
+    sbAvisoSinBase();
   });
+}
+// Aviso bien visible: se guardó sin haber entrado a la base central, así que no llega al centro de control
+function sbAvisoSinBase(){
+  var av=document.getElementById('sbAviso');if(!av)return;
+  if(sbPuede()||!sbCola().length){av.style.display='none';return;}
+  av.innerHTML='⚠ NO SUBIÓ AL CENTRO DE CONTROL<br><span style="font-weight:500;">Falta que entres a la base central con tu usuario. Tocá ENTRAR y el reporte sube solo.</span><br><button onclick="sbLoginAbrir()" style="margin-top:8px;background:#e23b3b;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-family:\'Bebas Neue\';font-size:16px;letter-spacing:1px;cursor:pointer;">ENTRAR</button>';
+  av.style.display='block';
+  sbLoginAbrir();
+  var m=document.getElementById('sbLoginMsg');if(m)m.textContent='Tu reporte todavía no llegó al centro de control.';
 }
 function reintentarSubida(){
   var em=document.getElementById('errMsg');em.innerHTML='Reintentando...';
@@ -1093,6 +1104,7 @@ function sbFlush(){
     var hechos=subir.concat(huerfanos).concat(borrar.map(function(k){return '-'+k;}));
     lsSet('to_sb_pend_v1',sbCola().filter(function(k){return hechos.indexOf(k)<0;}));
     sbBusy=false;sbBarra('Guardado en la base '+nowHM());
+    if(!sbCola().length){var av=document.getElementById('sbAviso');if(av)av.style.display='none';}
     if(sbCola().length)setTimeout(sbFlush,500);
   }).catch(function(e){sbBusy=false;sbBarra(null,'No se pudo guardar en la base: '+(e&&e.message||'sin conexión'));});
 }
@@ -1101,7 +1113,7 @@ function sbBarra(ok,err){
   var el=document.getElementById('sbBar');if(!el)return;
   var n=sbCola().length,txt,cls;
   if(!sb){txt='Base central no disponible (sin internet). La planilla sigue igual.';cls='warn';}
-  else if(!sbUser){txt='Sin entrar a la base central';cls='warn';}
+  else if(!sbUser){txt='Sin entrar a la base central: lo que guardes NO llega al centro de control'+(n?' · '+n+' sin subir':'');cls='err';}
   else if(!sbPuede()){txt=sbEsc(sbNombre||sbUser.email)+': este usuario no tiene acceso a fábrica';cls='warn';}
   else if(err){txt=sbEsc(err)+(n?' · '+n+' sin subir':'');cls='err';}
   else if(n){txt=sbEsc(sbNombre||sbUser.email)+' · '+n+' reporte(s) por subir a la base';cls='warn';}
