@@ -380,7 +380,6 @@ table.tq-ct{width:100%;border-collapse:collapse;font-size:13px}
   <div class="tabs">
     <button class="tab active" onclick="setTab('enc','carga')">CARGAR</button>
     <button class="tab" onclick="setTab('enc','vivo')">STOCK</button>
-    <button class="tab" onclick="setTab('enc','producir')">PRODUCIR</button>
     <button class="tab" onclick="setTab('enc','plan')">PLAN</button>
     <button class="tab" onclick="setTab('enc','reponer')">REPONER</button>
     <button class="tab" onclick="setTab('enc','png')">PNG WA</button>
@@ -432,7 +431,6 @@ table.tq-ct{width:100%;border-collapse:collapse;font-size:13px}
   </div>
 
   <div class="subtab-content" id="enc-vivo"><div id="enc-vivoOut"></div></div>
-  <div class="subtab-content" id="enc-producir"><div id="enc-producirOut"></div></div>
   <div class="subtab-content" id="enc-plan"><div id="enc-planOut"></div></div>
   <div class="subtab-content" id="enc-reponer"><div id="enc-reponerOut"></div></div>
 
@@ -495,7 +493,6 @@ table.tq-ct{width:100%;border-collapse:collapse;font-size:13px}
 <div class="screen" id="sc-director">
   <div class="tabs">
     <button class="tab active" onclick="setTab('dir','vivo')">STOCK</button>
-    <button class="tab" onclick="setTab('dir','producir')">PRODUCIR</button>
     <button class="tab" onclick="setTab('dir','plan')">PLAN</button>
     <button class="tab" onclick="setTab('dir','reponer')">REPONER</button>
     <button class="tab" onclick="setTab('dir','resumen')">CONTEO</button>
@@ -505,7 +502,6 @@ table.tq-ct{width:100%;border-collapse:collapse;font-size:13px}
   </div>
 
   <div class="subtab-content active" id="dir-vivo"><div id="dir-vivoOut"></div></div>
-  <div class="subtab-content" id="dir-producir"><div id="dir-producirOut"></div></div>
   <div class="subtab-content" id="dir-plan"><div id="dir-planOut"></div></div>
   <div class="subtab-content" id="dir-reponer"><div id="dir-reponerOut"></div></div>
 
@@ -771,7 +767,7 @@ function setMode(m){
 function setTab(prefix,id){
   var screenId=prefix==='enc'?'sc-encargado':'sc-director';var screen=document.getElementById(screenId);if(!screen)return;
   screen.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));screen.querySelectorAll('.subtab-content').forEach(c=>c.classList.remove('active'));
-  var arr=prefix==='enc'?['carga','vivo','producir','plan','reponer','png','hist','cons','cfg']:['vivo','producir','plan','reponer','resumen','prod','alertas','stats'];var idx=arr.indexOf(id);if(idx>=0)screen.querySelectorAll('.tab')[idx].classList.add('active');
+  var arr=prefix==='enc'?['carga','vivo','plan','reponer','png','hist','cons','cfg']:['vivo','plan','reponer','resumen','prod','alertas','stats'];var idx=arr.indexOf(id);if(idx>=0)screen.querySelectorAll('.tab')[idx].classList.add('active');
   var el=document.getElementById(prefix+'-'+id);if(el)el.classList.add('active');
   if(['vivo','producir','reponer'].indexOf(id)>=0)tqRender(prefix,id);
   if(id==='plan')tqRenderPlan(prefix);
@@ -1342,7 +1338,7 @@ function tqCargar(force){
   if(!force&&TQ.data&&Date.now()-TQ.ts<60000)return Promise.resolve();
   return Promise.all([
     sb.rpc('stock_fabrica_vivo',{p_dias:30}),
-    sb.from('catalogo_stock').select('codigo,nombre,categoria,unidad,unidades_por_pack,se_produce,orden,activo').order('orden'),
+    sb.from('catalogo_stock').select('codigo,nombre,categoria,unidad,unidades_por_pack,se_produce,orden,activo,lote,dias_prep,dias_cubrir').order('orden'),
     sb.from('cierres_stock').select('id,fecha,sucursal_id,actualizado').order('fecha',{ascending:false}).order('actualizado',{ascending:false}).limit(30)
   ]).then(function(rs){
     if(rs[0].error)throw rs[0].error;if(rs[1].error)throw rs[1].error;if(rs[2].error)throw rs[2].error;
@@ -1510,7 +1506,8 @@ function tqRenderPlan(prefix,force){
   var el=tqRoot(prefix,'plan');if(!el)return;
   if(!sbPuede()){el.innerHTML='<div class="sb-note">Para ver el plan de la semana, entrá con tu usuario de fábrica o de dirección.</div><button class="btn-s" onclick="sbLoginAbrir()">ENTRAR</button>';return;}
   if(!TQ.plan||force)el.innerHTML='<div class="tq-empty">Leyendo la base...</div>';
-  tqCargarPlan(force).then(function(){tqDibujarPlan(el,prefix);}).catch(function(e){
+  var pStock=tqCargar(force).catch(function(){return null;});
+  tqCargarPlan(force).then(function(){return pStock;}).then(function(){tqDibujarPlan(el,prefix);}).catch(function(e){
     if(e&&e.login){tqRenderPlan(prefix);return;}
     var m=String(e&&e.message||'sin conexión');
     if(/plan_semana/.test(m)&&/(find|exist|schema cache)/i.test(m))m='La base todavía no tiene el plan semanal.';
@@ -1562,6 +1559,7 @@ function tqDibujarPlan(el,prefix){
   var ps=(P.productos||[]).slice();
   var h=tqBarra(prefix,'plan','Semana del '+tqFecha(L)+' al '+tqFecha(tqSumaDias(L,6)));
   h+='<div class="tq-seg"><button onclick="tqPlanSemana(-1)">‹ Anterior</button><button class="'+(L===tqLunesDe(tqBaHoy())?'on':'')+'" onclick="tqPlanHoy()">Esta semana</button><button onclick="tqPlanSemana(1)">Siguiente ›</button></div>';
+  if(L===tqLunesDe(tqBaHoy()))h+=tqLotesBloque(prefix);
   if(edit){
     var esCambio=fij;
     h+='<div class="pl-head"><b>'+(esCambio?'Cambiar el objetivo':'Objetivo sin fijar')+'</b><span>'+(esCambio?'Ajustá y volvé a fijar.':'Te sugiero esto. Ajustá lo que quieras y fijalo.')+'</span></div>';
@@ -1576,7 +1574,8 @@ function tqDibujarPlan(el,prefix){
     if(resto.length)h+='<details class="tq-old"><summary>Otros productos ('+resto.length+'): con stock de sobra esta semana</summary>'+tqPorCat(resto,fila)+'</details>';
     h+='<button class="btn-s pl-btn" onclick="tqPlanFijar(\''+prefix+'\',this)">FIJAR OBJETIVO DE LA SEMANA</button>';
     if(esCambio)h+='<button class="btn-sm" style="width:100%;margin-top:6px" onclick="tqPlanCancelar(\''+prefix+'\')">Cancelar</button>';
-    h+='<div class="sb-note">El sugerido es lo que sale por semana (conteos de freezers + producción, en las últimas 3 a 4 semanas) más un día de margen, menos lo que ya hay en fábrica y en los locales. Redondea a packs enteros.</div>';
+    h+='<div class="sb-note">El sugerido es lo que sale por semana (conteos de freezers + producción, en las últimas 3 a 4 semanas) más un día de margen, menos lo que ya hay en fábrica y en los locales. Redondea a lotes enteros (o a packs si el producto no tiene lote).</div>';
+    h+=tqLotesCfg(prefix);
     el.innerHTML=h;return;
   }
   var f=P.fijado||{};
@@ -1608,7 +1607,85 @@ function tqDibujarPlan(el,prefix){
   cats.forEach(function(c){var rows=rs.filter(function(x){return x.p.categoria===c;}).map(card).join('');if(rows)h+='<div class="tq-cat">'+(CAT_ICONS[c]||'')+' '+sbEsc(c)+'</div><div class="tq-card">'+rows+'</div>';});
   if(!rs.length)h+='<div class="tq-empty">Esta semana no tiene objetivo ni producción.</div>';
   h+='<div class="sb-note">Lo hecho sale de la producción cargada en la app. La proyección toma lo producido por día hábil y lo estira hasta el viernes. Si hoy todavía no se cargó la producción, hoy cuenta como día que queda.</div>';
+  h+=tqLotesCfg(prefix);
   el.innerHTML=h;
+}
+
+/* ---------- ARRANCAR LOTE (dentro de PLAN) ----------
+   Por producto: lote (unidades), días de preparación y días a cubrir (catalogo_stock).
+   Alcanza = días que cubre lo que hay en fábrica (en vivo) + locales, con lo que sale por día
+   (plan_semana) y los pedidos mayoristas pendientes con su fecha. Avisa cuando alcanza
+   para los días de preparación o menos (hoy) o uno más (mañana). Pide lotes enteros. */
+function tqLotesCat(){var m={};(TQ.cat||[]).forEach(function(k){m[k.codigo]=k;});return m;}
+function tqLotesCalc(){
+  var P=TQ.plan||{},d=TQ.data;if(!d||!P.productos)return null;
+  var cat=tqLotesCat(),viv={},hoy=d.hoy||tqBaHoy();
+  (d.productos||[]).forEach(function(p){viv[p.codigo]=p;});
+  var pend={};(d.pendientes||[]).forEach(function(x){(pend[x.codigo]=pend[x.codigo]||[]).push(x);});
+  var out=[];
+  (P.productos||[]).forEach(function(p){
+    var k=cat[p.codigo];if(!k||!k.lote)return;
+    var v=viv[p.codigo]||{},upp=tqUpp(p.codigo,p.upk),lote=tqNum(k.lote);
+    var prep=k.dias_prep==null?1:tqNum(k.dias_prep),cub=k.dias_cubrir==null?10:tqNum(k.dias_cubrir);
+    var D=p.a_pedido?0:tqNum(p.sal_sem)/7,M=p.a_pedido?0:Math.min(D,tqNum(v.may_dia)),Ld=Math.max(0,D-M);
+    var S=Math.max(0,tqNum(v.vivo))+Math.max(0,tqNum(p.loc));
+    var ps=pend[p.codigo]||[];
+    var pd=function(h){var lim=tqSumaDias(hoy,h-1),u=0;ps.forEach(function(x){if(String(x.entrega).slice(0,10)<=lim)u+=tqNum(x.unidades);});return u;};
+    var need=function(h){return Ld*h+Math.max(pd(h),M*h);};
+    if(D<=0&&!ps.length)return;
+    var alc=0;for(var h=1;h<=60;h++){if(need(h)<=S)alc=h;else break;}
+    if(alc>prep+1)return;
+    var falta=need(Math.max(cub,prep+1))-S,n=Math.max(1,Math.ceil(falta/lote));
+    var lim=tqSumaDias(hoy,Math.max(cub,prep+1)-1),peds={};
+    ps.forEach(function(x){if(String(x.entrega).slice(0,10)<=lim)peds[x.numero]=String(x.entrega).slice(0,10);});
+    out.push({p:p,upp:upp,lote:lote,n:n,alc:alc,prep:prep,cub:cub,S:S,dia:D,est:alc<=prep?'r':'o',peds:peds,hoy:hoy});
+  });
+  out.sort(function(a,b){return (a.est===b.est?0:a.est==='r'?-1:1)||(a.alc-a.prep)-(b.alc-b.prep)||(a.p.orden||0)-(b.p.orden||0);});
+  return out;
+}
+function tqLotesBloque(prefix){
+  var L=tqLotesCalc();
+  if(L===null)return '<div class="sb-note">No pude leer el stock en vivo, así que no sé qué lote arrancar. Tocá ↻ para probar de nuevo.</div>';
+  var h='<div class="tq-cat">🔥 ARRANCAR LOTE</div>';
+  if(!L.length)return h+'<div class="tq-card"><div class="tq-row"><span class="n">Ningún producto necesita arrancar lote hoy ni mañana.</span><span class="tq-pill g">Al día</span></div></div>';
+  h+='<div class="tq-card">'+L.map(function(f){
+    var q=f.n*f.lote,pill=f.n+(f.n===1?' lote':' lotes')+' · '+tqQ(q,f.upp);
+    var cuando=f.est==='r'?'arrancar hoy':'arrancar mañana';
+    var t=(f.alc===0?'Lo que hay no alcanza ni para hoy':'Lo que hay alcanza para ~'+f.alc+(f.alc===1?' día':' días'))+' · preparación '+f.prep+(f.prep===1?' día':' días')+' · '+cuando+'.';
+    var pn=Object.keys(f.peds);
+    if(pn.length)t+=' Incluye '+pn.map(function(n){var e=f.peds[n];return sbEsc(n)+(e<f.hoy?' (atrasado, era para el '+tqFecha(e)+')':e===f.hoy?' (hoy)':' ('+tqFecha(e)+')');}).join(', ')+'.';
+    t+=' Hay '+tqQ(f.S,f.upp)+' entre fábrica y locales; el lote es de '+tqQ(f.lote,f.upp)+'.';
+    return '<div class="tq-row"><span class="n"><b>'+sbEsc(f.p.nombre||f.p.codigo)+'</b></span><span class="tq-pill '+f.est+'">'+pill+'</span></div><div class="tq-calc">'+t+'</div>';
+  }).join('')+'</div>';
+  h+='<div class="sb-note">Cuenta lo que hay en la fábrica ahora y en los dos locales, lo que sale por día y los pedidos mayoristas con fecha. Pide lotes enteros para cubrir los días de cada producto (ver abajo "Lotes y días de preparación").</div>';
+  return h;
+}
+function tqLotesCfg(prefix){
+  var ks=(TQ.cat||[]).filter(function(k){return k.se_produce&&k.activo!==false;});if(!ks.length)return '';
+  var adm=sbRol==='admin';
+  var h='<details class="tq-old"><summary>⚙ Lotes y días de preparación</summary><div class="tq-card">';
+  h+='<div class="tq-row" style="font-size:11.5px;color:var(--muted)"><span class="n">Producto</span><span style="width:64px;text-align:center">Lote</span><span style="width:48px;text-align:center">Prep.</span><span style="width:48px;text-align:center">Cubre</span></div>';
+  ks.forEach(function(k){
+    var upp=tqUpp(k.codigo,k.unidades_por_pack),lv=k.lote?(upp?Math.round(k.lote/upp):k.lote):'';
+    var pr=k.dias_prep==null?'':k.dias_prep,cu=k.dias_cubrir==null?'':k.dias_cubrir,id=prefix+'-lt-'+k.codigo;
+    var cel=function(sfx,val,w,un){return adm?'<span style="width:'+w+'px;text-align:center"><input id="'+id+sfx+'" type="number" inputmode="numeric" min="0" value="'+val+'" style="width:'+(w-6)+'px;padding:4px;font-size:13px;text-align:center"><small style="display:block;font-size:10px;color:var(--muted)">'+un+'</small></span>':'<span style="width:'+w+'px;text-align:center;font-size:13px">'+(val===''?'—':val)+'<small style="display:block;font-size:10px;color:var(--muted)">'+un+'</small></span>';};
+    h+='<div class="tq-row"><span class="n"><b>'+sbEsc(k.nombre||k.codigo)+'</b></span>'+cel('l',lv,64,upp?'pk':'u')+cel('p',pr,48,'días')+cel('c',cu,48,'días')+'</div>';
+  });
+  h+='</div>';
+  if(adm)h+='<button class="btn-s pl-btn" onclick="tqLotesGuardar(\''+prefix+'\',this)">GUARDAR LOTES</button>';
+  h+='<div class="sb-note">Lote: lo que se hace de una vez. Prep.: cuántos días antes hay que arrancar (rellenos, madurar plátano, armado). Cubre: para cuántos días se pide producir cuando salta el aviso.'+(adm?'':' Solo el director los cambia.')+'</div></details>';
+  return h;
+}
+function tqLotesGuardar(prefix,btn){
+  var ks=(TQ.cat||[]).filter(function(k){return k.se_produce&&k.activo!==false;}),items=[];
+  ks.forEach(function(k){var id=prefix+'-lt-'+k.codigo,g=function(s){var e=document.getElementById(id+s);return e?e.value:'';};
+    var upp=tqUpp(k.codigo,k.unidades_por_pack),l=Math.round(tqNum(g('l')));
+    items.push({codigo:k.codigo,lote:upp?l*upp:l,dias_prep:g('p')===''?1:Math.round(tqNum(g('p'))),dias_cubrir:g('c')===''?10:Math.round(tqNum(g('c')))});});
+  if(btn){btn.disabled=true;btn.textContent='GUARDANDO...';}
+  sb.rpc('guardar_lotes',{p_items:items}).then(function(r){
+    if(r.error)throw r.error;return tqCargar(true);
+  }).then(function(){tqRenderPlan(prefix,true);})
+  .catch(function(e){if(btn){btn.disabled=false;btn.textContent='GUARDAR LOTES';}alert('No se pudo guardar: '+(e&&e.message||'sin conexión'));});
 }
 
 /* ---------- PEDIDOS ESPECIALES (dentro de PLAN) ---------- */
